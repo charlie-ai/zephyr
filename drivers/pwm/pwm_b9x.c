@@ -85,6 +85,7 @@ static int pwm_b9x_set_cycles(const struct device *dev, uint32_t channel,
 		pwm_32k_chn_en(BIT(channel));
 	}
 
+#if 0
 	/* connect output */
 	if (!(data->out_pin_ch_connected & BIT(channel)) &&
 		config->pins[channel] != UINT32_MAX) {
@@ -104,7 +105,7 @@ static int pwm_b9x_set_cycles(const struct device *dev, uint32_t channel,
 			return -EIO;
 		}
 	}
-
+#endif
 	return 0;
 }
 
