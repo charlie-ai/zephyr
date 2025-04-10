@@ -4,5 +4,5 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-. += (CONFIG_ROM_START_OFFSET+0x5000);
+. += (CONFIG_ROM_START_OFFSET + CONFIG_MCUBOOT_START_OFFSET);
 KEEP(*(.init.*))
