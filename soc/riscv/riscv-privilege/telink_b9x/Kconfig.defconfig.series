@@ -102,6 +102,10 @@ if SOC_RISCV_TELINK_B92
 config TELINK_B9X_2_WIRE_SPI_ENABLE
 	bool
 	default n
+
+config MCUBOOT_START_OFFSET
+	hex
+	default 0x5000
 endif # SOC_RISCV_TELINK_B92
 
 if SOC_RISCV_TELINK_B95
