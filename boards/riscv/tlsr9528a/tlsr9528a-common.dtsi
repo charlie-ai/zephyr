@@ -212,6 +212,9 @@
 	cs0-pin = "0";
 	pinctrl-0 = <&gspi_mosi_pa0_default>;
 	pinctrl-names = "default";
+	interrupt-parent = < &plic0 >;
+	interrupts = < 35 0x2 >;
+	status = "okay";
 };
 
 &i2c {

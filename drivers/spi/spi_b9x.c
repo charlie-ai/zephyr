@@ -47,6 +47,7 @@ struct spi_b9x_data {
 };
 #define SPI_DATA(dev)                   ((struct spi_b9x_data *) ((dev)->data))
 
+volatile unsigned char end_irq_flag = 0;
 
 /* disable hardware cs flow control */
 static void spi_b9x_hw_cs_disable(const struct spi_b9x_cfg *config)
@@ -223,7 +224,8 @@ static void spi_b9x_txrx(const struct device *dev, uint32_t len)
 	if(ctx->tx_count){
 		if (spi_context_tx_buf_on(ctx)) {
 			const struct spi_buf *tx_buf = ctx->current_tx;
-			spi_master_write_plus(cfg->peripheral_id, 0, (unsigned int)NULL, (unsigned char *)tx_buf->buf , tx_buf->len, SPI_MODE_WR_WRITE_ONLY);
+			while(spi_is_busy(cfg->peripheral_id));
+			spi_master_write_dma_plus(cfg->peripheral_id, 0, (unsigned int)NULL, (unsigned char *)tx_buf->buf , tx_buf->len, SPI_MODE_WR_WRITE_ONLY);
 			LOG_HEXDUMP_DBG(tx_buf->buf, tx_buf->len, "TX");
 			spi_context_update_tx(ctx, 1, tx_buf->len);
 
@@ -233,7 +235,7 @@ static void spi_b9x_txrx(const struct device *dev, uint32_t len)
 	if(ctx->rx_count){
 		if (spi_context_rx_buf_on(ctx)) {
 			const struct spi_buf *rx_buf = ctx->current_rx;
-			spi_master_read_plus(cfg->peripheral_id, 0, (unsigned int)NULL, (unsigned char *)rx_buf->buf, rx_buf->len, SPI_MODE_RD_DUMMY_READ);
+			spi_master_read_dma_plus(cfg->peripheral_id, 0, (unsigned int)NULL, (unsigned char *)rx_buf->buf, rx_buf->len, SPI_MODE_RD_DUMMY_READ);
 			LOG_HEXDUMP_DBG(rx_buf->buf, rx_buf->len, "TX");
 			spi_context_update_rx(ctx, 1, rx_buf->len);
 		}
@@ -427,6 +429,8 @@ static int spi_b9x_config(const struct device *dev,
 
 	spi_master_init(b9x_config->peripheral_id,
 		clk_src * 1000000/config->frequency, mode);
+	spi_clr_irq_status(b9x_config->peripheral_id, SPI_END_INT);  //clr
+	spi_set_tx_dma_config(b9x_config->peripheral_id, DMA6);
 
 	LOG_DBG("spi_b9x_config 5:frequency=%d",config->frequency);
 

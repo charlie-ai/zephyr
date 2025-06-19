@@ -173,9 +173,9 @@ static int ms15155e_strip_update_rgb(const struct device *dev,
 	/*
 	 * Display the pixel data.
 	 */
-	uint32_t key = irq_lock();
+	//uint32_t key = irq_lock();
 	rc = spi_write_dt(&cfg->bus, &tx);
-	irq_unlock(key);
+	//irq_unlock(key);
 	ms15155e_reset_delay(cfg->reset_delay);
 
 	return rc;
