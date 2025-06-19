@@ -41,14 +41,39 @@ struct led_rgb {
 	 * Pad/scratch space needed by some drivers. Users should
 	 * ignore.
 	 */
-	uint8_t scratch;
+	uint16_t scratch;
 #endif
 	/** Red channel */
-	uint8_t r;
+	uint16_t r;
 	/** Green channel */
-	uint8_t g;
+	uint16_t g;
 	/** Blue channel */
+	uint16_t b;
+	/** White channel */
+	uint16_t w;
+	/** Yellow channel */
+	uint16_t y;
+};
+
+/**
+ * @brief Color value for a single RGB LED.
+ *
+ * Individual strip drivers may ignore lower-order bits if their
+ * resolution in any channel is less than a full byte.
+ */
+struct led_current_gain {
+	/** Red current gain */
+	uint8_t r;
+	/** Green current gain */
+	uint8_t g;
+	/** Blue current gain */
 	uint8_t b;
+	/** White current gain */
+	uint8_t w;
+	/** Yellow current gain */
+	uint8_t y;
+        /** standby enable **/
+	uint8_t mode;
 };
 
 /**
@@ -59,6 +84,7 @@ struct led_rgb {
  */
 typedef int (*led_api_update_rgb)(const struct device *dev,
 				  struct led_rgb *pixels,
+				  struct led_current_gain *current_gain,
 				  size_t num_pixels);
 
 /**
@@ -98,11 +124,12 @@ struct led_strip_driver_api {
  */
 static inline int led_strip_update_rgb(const struct device *dev,
 				       struct led_rgb *pixels,
+				       struct led_current_gain *current_gain,
 				       size_t num_pixels) {
 	const struct led_strip_driver_api *api =
 		(const struct led_strip_driver_api *)dev->api;
 
-	return api->update_rgb(dev, pixels, num_pixels);
+	return api->update_rgb(dev, pixels, current_gain, num_pixels);
 }
 
 /**

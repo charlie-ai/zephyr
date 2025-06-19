@@ -59,13 +59,13 @@
 		pinmux = <B9x_PINMUX_SET(B9x_PORT_E, B9x_PIN_3, B92_FUNC_DEFAULT)>;
 	};
 
-	/* GSPI: CLK(PA2), MOSI(PA4), MISO(PA3) */
+	/* GSPI: CLK(PA2), MOSI(PA0), MISO(PA3) */
 
 	gspi_clk_pa2_default: gspi_clk_pa2_default {
 		pinmux = <B9x_PINMUX_SET(B9x_PORT_A, B9x_PIN_2, B92_FUNC_GSPI_CK_IO)>;
 	};
-	gspi_mosi_pa4_default: gspi_mosi_pa4_default {
-		pinmux = <B9x_PINMUX_SET(B9x_PORT_A, B9x_PIN_4, B92_FUNC_GSPI_MOSI_IO)>;
+	gspi_mosi_pa0_default: gspi_mosi_pa0_default {
+		pinmux = <B9x_PINMUX_SET(B9x_PORT_A, B9x_PIN_0, B92_FUNC_GSPI_MOSI_IO)>;
 	};
 	gspi_miso_pa3_default: gspi_miso_pa3_default {
 		pinmux = <B9x_PINMUX_SET(B9x_PORT_A, B9x_PIN_3, B92_FUNC_GSPI_MISO_IO)>;

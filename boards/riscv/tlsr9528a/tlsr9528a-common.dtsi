@@ -209,8 +209,8 @@
 
 &gspi {
 	status = "okay";
-	cs0-pin = "GPIO_PA1";
-	pinctrl-0 = <&gspi_clk_pa2_default &gspi_miso_pa3_default &gspi_mosi_pa4_default>;
+	cs0-pin = "0";
+	pinctrl-0 = <&gspi_mosi_pa0_default>;
 	pinctrl-names = "default";
 };
 

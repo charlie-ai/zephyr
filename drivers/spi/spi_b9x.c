@@ -31,6 +31,7 @@ LOG_MODULE_REGISTER(spi_telink);
 #define SPI_WORD_SIZE                   8u
 #define SPI_WR_RD_CHUNK_SIZE_MAX        16u
 
+#define SPI_CS_ENABLE                   0
 
 /* SPI configuration structure */
 struct spi_b9x_cfg {
@@ -216,9 +217,30 @@ static void spi_b9x_rx(uint8_t peripheral_id, struct spi_context *ctx, uint8_t l
 _attribute_ram_code_sec_
 static void spi_b9x_txrx(const struct device *dev, uint32_t len)
 {
-	unsigned int chunk_size = SPI_WR_RD_CHUNK_SIZE_MAX;
 	struct spi_b9x_cfg *cfg = SPI_CFG(dev);
 	struct spi_context *ctx = &SPI_DATA(dev)->ctx;
+
+	if(ctx->tx_count){
+		if (spi_context_tx_buf_on(ctx)) {
+			const struct spi_buf *tx_buf = ctx->current_tx;
+			spi_master_write_plus(cfg->peripheral_id, 0, (unsigned int)NULL, (unsigned char *)tx_buf->buf , tx_buf->len, SPI_MODE_WR_WRITE_ONLY);
+			LOG_HEXDUMP_DBG(tx_buf->buf, tx_buf->len, "TX");
+			spi_context_update_tx(ctx, 1, tx_buf->len);
+
+		}
+	}
+
+	if(ctx->rx_count){
+		if (spi_context_rx_buf_on(ctx)) {
+			const struct spi_buf *rx_buf = ctx->current_rx;
+			spi_master_read_plus(cfg->peripheral_id, 0, (unsigned int)NULL, (unsigned char *)rx_buf->buf, rx_buf->len, SPI_MODE_RD_DUMMY_READ);
+			LOG_HEXDUMP_DBG(rx_buf->buf, rx_buf->len, "TX");
+			spi_context_update_rx(ctx, 1, rx_buf->len);
+		}
+	}
+
+#if 0
+	unsigned int chunk_size = SPI_WR_RD_CHUNK_SIZE_MAX;
 
 	/* prepare SPI module */
 	spi_set_transmode(cfg->peripheral_id, SPI_MODE_WRITE_AND_READ);
@@ -264,7 +286,7 @@ static void spi_b9x_txrx(const struct device *dev, uint32_t len)
 	/* wait fot SPI is ready */
 	while (spi_is_busy(cfg->peripheral_id)) {
 	};
-
+#endif
 	/* context complete */
 	spi_context_complete(ctx, dev, 0);
 }
@@ -335,21 +357,18 @@ static int spi_b9x_config(const struct device *dev,
 	struct spi_b9x_cfg *b9x_config = SPI_CFG(dev);
 	struct spi_b9x_data *b9x_data = SPI_DATA(dev);
 	const pinctrl_soc_pin_t *pins = b9x_config->pcfg->states->pins;
-#if CONFIG_SOC_RISCV_TELINK_B91
-	uint8_t clk_src = b9x_config->peripheral_id == PSPI_MODULE ? sys_clk.pclk : sys_clk.hclk;
-#elif CONFIG_SOC_RISCV_TELINK_B92 || CONFIG_SOC_RISCV_TELINK_B95
-	uint8_t clk_src = sys_clk.pll_clk;
-#endif
 
 	/* check for unsupported configuration */
 	if (!spi_b9x_is_config_supported(config, b9x_config)) {
 		return -ENOTSUP;
 	}
 
+	#if SPI_CS_ENABLE
 	/* config slave selection (CS): hw or sw */
 	if (!spi_b9x_config_cs(dev, config)) {
 		return -ENOTSUP;
 	}
+	#endif
 
 		/* get SPI mode */
 	if (((config->operation & SPI_MODE_CPHA) == 0) &&
@@ -366,34 +385,95 @@ static int spi_b9x_config(const struct device *dev,
 		mode = SPI_MODE3;
 	}
 
+	LOG_DBG("spi_b9x_config 3:mode=%d",mode);
+
 	/* init SPI master */
 #if CONFIG_SOC_RISCV_TELINK_B91
+	uint8_t clk_src = b9x_config->peripheral_id == PSPI_MODULE ? sys_clk.pclk : sys_clk.hclk;
 	spi_master_init(b9x_config->peripheral_id,
-			clk_src * 1000000 / (2 * config->frequency) - 1, mode);
+		clk_src * 1000000 / (2 * config->frequency) - 1, mode);
+
+	hspi_config_t hspi_slave_protocol_config = {
+		.hspi_io_mode     = HSPI_SINGLE, /*Io mode set to HSPI_3LINE when SPI_3LINE_SLAVE.*/
+		.hspi_dummy_cnt   = 8,
+		.hspi_cmd_en      = 1,
+		.hspi_addr_en     = 0,           //must
+		.hspi_addr_len    = 4,           //when hspi_addr_en = false, invalid set.
+		.hspi_cmd_fmt_en  = 0,           //when hspi_cmd_en = false, invalid set.
+		.hspi_addr_fmt_en = 0,           //when hspi_addr_en = false, invalid set.
+		};
+
+			/* set lines configuration */
+	if (IS_ENABLED(CONFIG_SPI_EXTENDED_MODES)) {
+		uint32_t lines = config->operation & SPI_LINES_MASK;
+
+		if (lines == SPI_LINES_SINGLE) {
+			hspi_slave_protocol_config.spi_io_mode = HSPI_SINGLE;
+		} else if (lines == SPI_LINES_DUAL) {
+			hspi_slave_protocol_config.spi_io_mode = HSPI_DUAL;
+		} else if (lines == SPI_LINES_QUAD) {
+			hspi_slave_protocol_config.spi_io_mode = HSPI_QUAD;
+		}
+	}else
+	{
+		hspi_slave_protocol_config.spi_io_mode = HSPI_SINGLE;
+	}
+
+	hspi_master_config_plus(&hspi_slave_protocol_config);
+
 #elif CONFIG_SOC_RISCV_TELINK_B92 || CONFIG_SOC_RISCV_TELINK_B95
+	uint8_t clk_src = sys_clk.pll_clk;
+	LOG_DBG("spi_b9x_config 4:clk_src=%d",clk_src);
+
 	spi_master_init(b9x_config->peripheral_id,
-			clk_src * 1000000/config->frequency, mode);
-#endif
-	spi_master_config(b9x_config->peripheral_id, SPI_NORMAL);
+		clk_src * 1000000/config->frequency, mode);
+
+	LOG_DBG("spi_b9x_config 5:frequency=%d",config->frequency);
+
+	spi_wr_rd_config_t spi_b91m_slave_protocol_config = {
+		.spi_io_mode   = SPI_SINGLE_MODE, /*IO mode set to SPI_3_LINE_MODE when SPI_3LINE_SLAVE.*/
+		.spi_dummy_cnt = 0,              //B92 supports up to 32 clk cycle dummy, and TL751X,TL7518,TL721X,TL321X,TL322X supports up to 256 clk cycle dummy.
+		.spi_cmd_en      = 0,
+		.spi_addr_en     = 0,
+		.spi_addr_len    = 0, //when spi_addr_en = 0,invalid set.
+		.spi_cmd_fmt_en  = 0, //when spi_cmd_en = 0,invalid set.
+		.spi_addr_fmt_en = 0, //when spi_addr_en = 0,invalid set.
+	};
 
 	/* set lines configuration */
 	if (IS_ENABLED(CONFIG_SPI_EXTENDED_MODES)) {
 		uint32_t lines = config->operation & SPI_LINES_MASK;
 
 		if (lines == SPI_LINES_SINGLE) {
-			spi_set_io_mode(b9x_config->peripheral_id, SPI_SINGLE_MODE);
+			spi_b91m_slave_protocol_config.spi_io_mode = SPI_SINGLE_MODE;
 		} else if (lines == SPI_LINES_DUAL) {
-			spi_set_io_mode(b9x_config->peripheral_id, SPI_DUAL_MODE);
+			spi_b91m_slave_protocol_config.spi_io_mode = SPI_DUAL_MODE;
 		} else if (lines == SPI_LINES_QUAD) {
-#if CONFIG_SOC_RISCV_TELINK_B91
-			spi_set_io_mode(b9x_config->peripheral_id, HSPI_QUAD_MODE);
-#elif CONFIG_SOC_RISCV_TELINK_B92 || CONFIG_SOC_RISCV_TELINK_B95
-			spi_set_io_mode(b9x_config->peripheral_id, SPI_QUAD_MODE);
-#endif
+			spi_b91m_slave_protocol_config.spi_io_mode = SPI_QUAD_MODE;
 		}
+	}else
+	{
+		spi_b91m_slave_protocol_config.spi_io_mode = SPI_SINGLE_MODE;
 	}
+
+	LOG_DBG("spi_b9x_config 6:spi_io_mode=%d",spi_b91m_slave_protocol_config.spi_io_mode);
+	LOG_DBG("spi_b9x_config 6:spi_dummy_cnt=%d",spi_b91m_slave_protocol_config.spi_dummy_cnt);
+	LOG_DBG("spi_b9x_config 6:spi_cmd_en=%d",spi_b91m_slave_protocol_config.spi_cmd_en);
+	LOG_DBG("spi_b9x_config 6:spi_addr_en=%d",spi_b91m_slave_protocol_config.spi_addr_en);
+	LOG_DBG("spi_b9x_config 6:spi_addr_len=%d",spi_b91m_slave_protocol_config.spi_addr_len);
+	LOG_DBG("spi_b9x_config 6:spi_cmd_fmt_en=%d",spi_b91m_slave_protocol_config.spi_cmd_fmt_en);
+	LOG_DBG("spi_b9x_config 6:spi_addr_fmt_en=%d",spi_b91m_slave_protocol_config.spi_addr_fmt_en);
+
+	spi_master_config_plus(b9x_config->peripheral_id, &spi_b91m_slave_protocol_config);
+
+	LOG_DBG("spi_b9x_config 7:mode=%d",mode);
+
+#endif
+
 	/* The GPIO need to be configured as input to support alternative function */
 	for (uint8_t i = 0; i < b9x_config->pcfg->states->pin_cnt; i++) {
+		//int pin = B9x_PINMUX_GET_PIN(*pins);
+		//LOG_ERR("spi_b9x_config 8:pin=0x%x pin_cnt=%d",pin,b9x_config->pcfg->states->pin_cnt);
 		gpio_input_en(B9x_PINMUX_GET_PIN(*pins++));
 	}
 
@@ -413,13 +493,15 @@ static int spi_b9x_config(const struct device *dev,
 /* API implementation: init */
 static int spi_b9x_init(const struct device *dev)
 {
-	int err;
 	struct spi_b9x_data *data = SPI_DATA(dev);
 
+	#if SPI_CS_ENABLE
+	int err;
 	err = spi_context_cs_configure_all(&data->ctx);
 	if (err < 0) {
 		return err;
 	}
+	#endif
 
 	spi_context_unlock_unconditionally(&data->ctx);
 
@@ -446,18 +528,22 @@ static int spi_b9x_transceive(const struct device *dev,
 	spi_context_lock(&data->ctx, false, NULL, NULL, config);
 	spi_context_buffers_setup(&data->ctx, tx_bufs, rx_bufs, 1);
 
+	#if SPI_CS_ENABLE
 	/* if cs is defined: software cs control, set active true */
 	if (spi_cs_is_gpio(config)) {
 		spi_context_cs_control(&data->ctx, true);
 	}
+	#endif
 
 	/* transceive data */
 	spi_b9x_txrx(dev, txrx_len);
 
+	#if SPI_CS_ENABLE
 	/* if cs is defined: software cs control, set active false */
 	if (spi_cs_is_gpio(config)) {
 		spi_context_cs_control(&data->ctx, false);
 	}
+	#endif
 
 	/* release context */
 	status = spi_context_wait_for_completion(&data->ctx);
@@ -523,9 +609,6 @@ static struct spi_driver_api spi_b9x_api = {
 									  \
 	static struct spi_b9x_cfg spi_b9x_cfg_##inst = {		  \
 		.peripheral_id = DT_INST_ENUM_IDX(inst, peripheral_id),	  \
-		.cs_pin[0] = DT_INST_STRING_TOKEN(inst, cs0_pin),	  \
-		.cs_pin[1] = DT_INST_STRING_TOKEN(inst, cs1_pin),	  \
-		.cs_pin[2] = DT_INST_STRING_TOKEN(inst, cs2_pin),	  \
 		.pcfg = PINCTRL_DT_INST_DEV_CONFIG_GET(inst),		  \
 	};								  \
 									  \
