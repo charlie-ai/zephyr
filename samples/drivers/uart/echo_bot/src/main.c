@@ -3,22 +3,106 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+#include "analog.h"
 
 #include <zephyr/kernel.h>
 #include <zephyr/device.h>
 #include <zephyr/drivers/uart.h>
-
+#include <zephyr/drivers/gpio.h>
+#include <zephyr/sys/util.h>
+#include <zephyr/sys/printk.h>
 #include <string.h>
+#include <zephyr/pm/policy.h>
 
 /* change this to any other UART peripheral if desired */
 #define UART_DEVICE_NODE DT_CHOSEN(zephyr_shell_uart)
+static const struct device *const uart_dev = DEVICE_DT_GET(UART_DEVICE_NODE);
 
 #define MSG_SIZE 32
+
+#define SLEEP_TIME_MS	1
+
+/*
+ * Get button configuration from the devicetree sw0 alias. This is mandatory.
+ */
+#define SW0_NODE	DT_ALIAS(sw0)
+#if !DT_NODE_HAS_STATUS(SW0_NODE, okay)
+#error "Unsupported board: sw0 devicetree alias is not defined"
+#endif
+static const struct gpio_dt_spec button = GPIO_DT_SPEC_GET_OR(SW0_NODE, gpios,
+							      {0});
+static struct gpio_callback button_cb_data;
+
+void print_uart(char *buf);
+
+void hex_printk(const void *buf, size_t len, const char *title)
+{
+	const uint8_t *b = buf;
+
+	printk("%s", title);
+	for (size_t i = 0; i < len; i++) {
+		if (i % 16 == 0) {
+			printk("\n%04zx: ", i);
+		}
+		printk("%02x ", b[i]);
+	}
+	printk("\n");
+}
+
+void button_pressed(const struct device *dev, struct gpio_callback *cb,
+		    uint32_t pins)
+{
+	printk("Button pressed at %" PRIu32 "\n", k_cycle_get_32());
+
+	print_uart("button_pressed: \n");
+
+	unsigned int * addr;
+
+        addr = ((unsigned int *) (0x801400c0));
+        hex_printk(addr, 0x40, "uart cfg:");
+
+        addr = ((unsigned int *) (0x80140c00));
+        hex_printk(addr, 0x50, "pin cfg:");
+
+	addr = ((unsigned int *) (0x80140c70));
+        hex_printk(addr, 0x28, "pin mux:");
+
+	uint8_t ana_buf[10];
+	for(int i=0; i<10; i++) {
+		ana_buf[i] = analog_read_reg8(0x17 + i);
+	}
+	hex_printk(ana_buf, 10, "analog reg:");
+
+	uint8_t ana_pb_ie;
+	ana_pb_ie = analog_read_reg8(0xbd);
+	printk("analog pb ie:0x%x\n", ana_pb_ie);
+	uint8_t ana_pc_ie;
+	ana_pc_ie = analog_read_reg8(0xbf);
+	printk("analog pc ie:0x%x\n", ana_pc_ie);
+#if(CONFIG_PM)
+	uart_irq_rx_enable(uart_dev);
+
+	static bool pm_state_lock_acquired = false;
+        if (!pm_state_lock_acquired)
+        {
+            pm_state_lock_acquired = true;
+            pm_policy_state_lock_get(PM_STATE_STANDBY, PM_ALL_SUBSTATES);
+	    pm_policy_state_lock_get(PM_STATE_SUSPEND_TO_IDLE, PM_ALL_SUBSTATES);
+            printk("node acquire pm lock\n");
+        }
+        else
+        {
+            pm_state_lock_acquired = false;
+            pm_policy_state_lock_put(PM_STATE_STANDBY, PM_ALL_SUBSTATES);
+	    pm_policy_state_lock_put(PM_STATE_SUSPEND_TO_IDLE, PM_ALL_SUBSTATES);
+            printk("node release pm lock\n");
+        }
+#endif
+}
 
 /* queue to store up to 10 messages (aligned to 4-byte boundary) */
 K_MSGQ_DEFINE(uart_msgq, MSG_SIZE, 10, 4);
 
-static const struct device *const uart_dev = DEVICE_DT_GET(UART_DEVICE_NODE);
 
 /* receive buffer used in UART ISR callback */
 static char rx_buf[MSG_SIZE];
@@ -97,11 +181,38 @@ int main(void)
 	print_uart("Hello! I'm your echo bot.\r\n");
 	print_uart("Tell me something and press enter:\r\n");
 
+	if (!gpio_is_ready_dt(&button)) {
+		printk("Error: button device %s is not ready\n",
+			button.port->name);
+		return 0;
+	}
+
+	ret = gpio_pin_configure_dt(&button, GPIO_INPUT);
+	if (ret != 0) {
+		printk("Error %d: failed to configure %s pin %d\n",
+		       ret, button.port->name, button.pin);
+		return 0;
+	}
+
+	ret = gpio_pin_interrupt_configure_dt(&button,
+					      GPIO_INT_EDGE_TO_ACTIVE);
+	if (ret != 0) {
+		printk("Error %d: failed to configure interrupt on %s pin %d\n",
+			ret, button.port->name, button.pin);
+		return 0;
+	}
+
+	gpio_init_callback(&button_cb_data, button_pressed, BIT(button.pin));
+	gpio_add_callback(button.port, &button_cb_data);
+	printk("Set up button at %s pin %d\n", button.port->name, button.pin);
+
 	/* indefinitely wait for input from the user */
 	while (k_msgq_get(&uart_msgq, &tx_buf, K_FOREVER) == 0) {
 		print_uart("Echo: ");
 		print_uart(tx_buf);
 		print_uart("\r\n");
+
+		k_msleep(SLEEP_TIME_MS);
 	}
 	return 0;
 }
