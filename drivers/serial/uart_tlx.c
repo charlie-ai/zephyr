@@ -6,6 +6,7 @@
 
 #include "analog.h"
 #include "clock.h"
+#include "uart.h"
 
 #include <zephyr/device.h>
 #include <zephyr/drivers/uart.h>
@@ -67,6 +68,8 @@ struct uart_tlx_data {
 #ifdef CONFIG_UART_INTERRUPT_DRIVEN
 	uart_irq_callback_user_data_t callback;
 	void *cb_data;
+	uint8_t tx_enabled;
+	uint8_t rx_enabled;
 #endif
 };
 
@@ -350,6 +353,36 @@ static int uart_tlx_driver_init(const struct device *dev)
 
 #ifdef CONFIG_UART_INTERRUPT_DRIVEN
 	cfg->pirq_connect();
+
+	uart->state = UART_RXBUF_IRQ_STATUS;
+	uart->state = UART_RXDONE_IRQ_STATUS;
+	uart->state = UART_TXDONE_IRQ_STATUS;
+
+	if (data->tx_enabled) {
+		uart->ctrl3 = (uart->ctrl3 & (~FLD_UART_TX_IRQ_TRIQ_LEV)) |
+		      BIT(FLD_UART_TX_IRQ_TRIQ_LEV_OFFSET);
+
+#if CONFIG_SOC_RISCV_TELINK_TL721X || CONFIG_SOC_RISCV_TELINK_TL321X
+		uart->rxtimeoutH |= FLD_UART_MASK_TX_IRQ;
+#endif
+	} else {
+#if CONFIG_SOC_RISCV_TELINK_TL721X || CONFIG_SOC_RISCV_TELINK_TL321X
+		uart->rxtimeoutH &= ~FLD_UART_MASK_TX_IRQ;
+#endif
+	}
+
+	if (data->rx_enabled) {
+		uart->ctrl3 = (uart->ctrl3 & (~FLD_UART_RX_IRQ_TRIQ_LEV)) |
+		      BIT(FLD_UART_RX_IRQ_TRIQ_LEV_OFFSET);
+
+#if CONFIG_SOC_RISCV_TELINK_TL721X || CONFIG_SOC_RISCV_TELINK_TL321X
+		uart->rxtimeoutH |= FLD_UART_MASK_RX_IRQ;
+#endif
+	} else {
+#if CONFIG_SOC_RISCV_TELINK_TL721X || CONFIG_SOC_RISCV_TELINK_TL321X
+		uart->rxtimeoutH &= ~FLD_UART_MASK_RX_IRQ;
+#endif
+	}
 #endif
 
 	return 0;
@@ -454,6 +487,7 @@ static int uart_tlx_fifo_read(const struct device *dev,
 static void uart_tlx_irq_tx_enable(const struct device *dev)
 {
 	volatile struct uart_tlx_t *uart = GET_UART(dev);
+	struct uart_tlx_data *data = dev->data;
 
 	uart->ctrl3 = (uart->ctrl3 & (~FLD_UART_TX_IRQ_TRIQ_LEV)) |
 		      BIT(FLD_UART_TX_IRQ_TRIQ_LEV_OFFSET);
@@ -461,16 +495,20 @@ static void uart_tlx_irq_tx_enable(const struct device *dev)
 #if CONFIG_SOC_RISCV_TELINK_TL721X || CONFIG_SOC_RISCV_TELINK_TL321X
 	uart->rxtimeoutH |= FLD_UART_MASK_TX_IRQ;
 #endif
+
+	data->tx_enabled = 1;
 }
 
 /* API implementation: irq_tx_disable */
 static void uart_tlx_irq_tx_disable(const struct device *dev)
 {
 	volatile struct uart_tlx_t *uart = GET_UART(dev);
+	struct uart_tlx_data *data = dev->data;
 
 #if CONFIG_SOC_RISCV_TELINK_TL721X || CONFIG_SOC_RISCV_TELINK_TL321X
 	uart->rxtimeoutH &= ~FLD_UART_MASK_TX_IRQ;
 #endif
+	data->tx_enabled = 0;
 }
 
 /* API implementation: irq_tx_ready */
@@ -496,6 +534,7 @@ static int uart_tlx_irq_tx_complete(const struct device *dev)
 static void uart_tlx_irq_rx_enable(const struct device *dev)
 {
 	volatile struct uart_tlx_t *uart = GET_UART(dev);
+	struct uart_tlx_data *data = dev->data;
 
 	uart->ctrl3 = (uart->ctrl3 & (~FLD_UART_RX_IRQ_TRIQ_LEV)) |
 		      BIT(FLD_UART_RX_IRQ_TRIQ_LEV_OFFSET);
@@ -503,16 +542,19 @@ static void uart_tlx_irq_rx_enable(const struct device *dev)
 #if CONFIG_SOC_RISCV_TELINK_TL721X || CONFIG_SOC_RISCV_TELINK_TL321X
 	uart->rxtimeoutH |= FLD_UART_MASK_RX_IRQ;
 #endif
+	data->rx_enabled = 1;
 }
 
 /* API implementation: irq_rx_disable */
 static void uart_tlx_irq_rx_disable(const struct device *dev)
 {
 	volatile struct uart_tlx_t *uart = GET_UART(dev);
+	struct uart_tlx_data *data = dev->data;
 
 #if CONFIG_SOC_RISCV_TELINK_TL721X || CONFIG_SOC_RISCV_TELINK_TL321X
 	uart->rxtimeoutH &= ~FLD_UART_MASK_RX_IRQ;
 #endif
+	data->rx_enabled = 0;
 }
 
 /* API implementation: irq_rx_ready */

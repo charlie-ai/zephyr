@@ -5,6 +5,7 @@
  */
 
 #include "analog.h"
+#include "gpio.h"
 #include <zephyr/drivers/pinctrl.h>
 #if CONFIG_SOC_RISCV_TELINK_TL721X
 #include <zephyr/dt-bindings/pinctrl/tl721x-pinctrl.h>
@@ -194,6 +195,28 @@ static int pinctrl_configure_pin(const pinctrl_soc_pin_t *pinctrl)
 	}
 
 	mask = (uint8_t) ~(BIT(offset) | BIT(offset + 1));
+
+#if CONFIG_SOC_RISCV_TELINK_TL721X
+	if ((func == TL721X_FUNC_I2C_SCL_IO)||(func == TL721X_FUNC_I2C_SDA_IO)) {
+		/* uart pins need to enable input */
+		gpio_input_en(pin);
+	} else if ((func == TL721X_FUNC_UART0_TX) || (func == TL721X_FUNC_UART0_RTX_IO) ||
+		  (func == TL721X_FUNC_UART1_TX ) || (func == TL721X_FUNC_UART1_RTX_IO) ||
+		  (func == TL721X_FUNC_UART2_TX ) || (func == TL721X_FUNC_UART2_RTX_IO)) {
+		/* UART0 pins need to be enable input */
+		gpio_input_en(pin);
+	}
+#elif CONFIG_SOC_RISCV_TELINK_TL321X
+	if ((func == TL321X_FUNC_I2C_SCL_IO)||(func == TL321X_FUNC_I2C_SDA_IO)) {
+		/* uart pins need to enable input */
+		gpio_input_en(pin);
+	} else if ((func == TL321X_FUNC_UART0_TX) || (func == TL321X_FUNC_UART0_RTX_IO) ||
+		  (func == TL321X_FUNC_UART1_TX ) || (func == TL321X_FUNC_UART1_RTX_IO) ||
+		  (func == TL321X_FUNC_UART2_TX ) || (func == TL321X_FUNC_UART2_RTX_IO)) {
+		/* UART0 pins need to be enable input */
+		gpio_input_en(pin);
+	}
+#endif
 
 	/* set func value */
 #if CONFIG_SOC_RISCV_TELINK_TL721X
